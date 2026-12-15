@@ -2,10 +2,8 @@ name: Keep Render Alive
 
 on:
   schedule:
-    # Запуск кожні 10 хвилин
     - cron: '*/10 * * * *'
     - cron: '0 0 1 * *'
-  # Кнопка для ручного запуску
   workflow_dispatch:
 
 permissions:
@@ -17,34 +15,49 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Ping Goroskope Bot
+        id: bot
         continue-on-error: true
         run: |
-          RESPONSE=$(curl -fsS --retry 3 --retry-delay 10 --max-time 60 "${{ secrets.URL_BOT }}")
-          STATUS=$(echo "$RESPONSE" | jq -r '.status')
-          echo "Bot status: $STATUS"
+          RESPONSE=$(curl -fsSL --retry 3 --retry-delay 10 --max-time 60 "${{ secrets.URL_BOT }}")
+          STATUS=$(echo "$RESPONSE" | jq -r '.status // empty' 2>/dev/null)
           if [ "$STATUS" != "ok" ]; then exit 1; fi
 
       - name: Ping Astro API
+        id: api
         continue-on-error: true
         run: |
-          RESPONSE=$(curl -fsS --retry 3 --retry-delay 10 --max-time 60 "${{ secrets.URL_API }}")
-          STATUS=$(echo "$RESPONSE" | jq -r '.status')
-          echo "API status: $STATUS"
+          RESPONSE=$(curl -fsSL --retry 3 --retry-delay 10 --max-time 60 "${{ secrets.URL_API }}")
+          STATUS=$(echo "$RESPONSE" | jq -r '.status // empty' 2>/dev/null)
           if [ "$STATUS" != "healthy" ]; then exit 1; fi
 
       - name: Ping Astrobase MCP
+        id: mcp
         continue-on-error: true
         run: |
-          RESPONSE=$(curl -fsS --retry 3 --retry-delay 10 --max-time 60 "${{ secrets.URL_MCP }}")
-          STATUS=$(echo "$RESPONSE" | jq -r '.status')
-          echo "MCP status: $STATUS"
+          RESPONSE=$(curl -fsSL --retry 3 --retry-delay 10 --max-time 60 "${{ secrets.URL_MCP }}")
+          STATUS=$(echo "$RESPONSE" | jq -r '.status // empty' 2>/dev/null)
           if [ "$STATUS" != "ok" ]; then exit 1; fi
 
-  # Захист від вимкнення GitHub Actions через 60 днів без комітів
+      - name: Send Telegram Alert on Failure
+        if: steps.bot.outcome == 'failure' || steps.api.outcome == 'failure' || steps.mcp.outcome == 'failure'
+        env:
+          TG_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+        run: |
+          FAILED=""
+          if [ "${{ steps.bot.outcome }}" == "failure" ]; then FAILED="${FAILED}%0A• Goroskope Bot"; fi
+          if [ "${{ steps.api.outcome }}" == "failure" ]; then FAILED="${FAILED}%0A• Astro API"; fi
+          if [ "${{ steps.mcp.outcome }}" == "failure" ]; then FAILED="${FAILED}%0A• Astrobase MCP"; fi
+
+          TEXT="🚨 <b>Збій моніторингу Render</b>%0AНе відповідають сервери:${FAILED}"
+          curl -s -X POST "https://telegram.org{TG_TOKEN}/sendMessage" \
+            -d chat_id="${CHAT_ID}" \
+            -d text="${TEXT}" \
+            -d parse_mode="HTML"
+
   keep-repo-active:
     runs-on: ubuntu-latest
-    # Запускається 1-го числа кожного місяця о 00:00 UTC
-    if: github.event.schedule == '0 0 1 * *' || github.event_name == 'workflow_dispatch'
+    if: github.event.schedule == '0 0 1 * *'
     steps:
       - uses: actions/checkout@v4
       - name: Make empty commit
