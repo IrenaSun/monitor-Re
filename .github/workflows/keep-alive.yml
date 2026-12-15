@@ -1,0 +1,54 @@
+name: Keep Render Alive
+
+on:
+  schedule:
+    # Запуск кожні 10 хвилин
+    - cron: '*/10 * * * *'
+  # Кнопка для ручного запуску
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ping-servers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping Goroskope Bot
+        continue-on-error: true
+        run: |
+          RESPONSE=$(curl -fsS --retry 3 --retry-delay 10 --max-time 60 "${{ secrets.URL_BOT }}")
+          STATUS=$(echo "$RESPONSE" | jq -r '.status')
+          echo "Bot status: $STATUS"
+          if [ "$STATUS" != "ok" ]; then exit 1; fi
+
+      - name: Ping Astro API
+        continue-on-error: true
+        run: |
+          RESPONSE=$(curl -fsS --retry 3 --retry-delay 10 --max-time 60 "${{ secrets.URL_API }}")
+          STATUS=$(echo "$RESPONSE" | jq -r '.status')
+          echo "API status: $STATUS"
+          if [ "$STATUS" != "healthy" ]; then exit 1; fi
+
+      - name: Ping Astrobase MCP
+        continue-on-error: true
+        run: |
+          RESPONSE=$(curl -fsS --retry 3 --retry-delay 10 --max-time 60 "${{ secrets.URL_MCP }}")
+          STATUS=$(echo "$RESPONSE" | jq -r '.status')
+          echo "MCP status: $STATUS"
+          if [ "$STATUS" != "ok" ]; then exit 1; fi
+
+  # Захист від вимкнення GitHub Actions через 60 днів без комітів
+  keep-repo-active:
+    runs-on: ubuntu-latest
+    # Запускається 1-го числа кожного місяця о 00:00 UTC
+    if: github.event.schedule == '0 0 1 * *' || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make empty commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@https://github.com"
+          git commit --allow-empty -m "chore: keep workflow active"
+          git push
