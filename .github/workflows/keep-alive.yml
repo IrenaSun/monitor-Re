@@ -50,7 +50,7 @@ jobs:
           if [ "${{ steps.mcp.outcome }}" == "failure" ]; then FAILED="${FAILED}%0A• Astrobase MCP"; fi
 
           TEXT="🚨 <b>Збій моніторингу Render</b>%0AНе відповідають сервери:${FAILED}"
-          curl -s -X POST "https://telegram.org{TG_TOKEN}/sendMessage" \
+          curl -s -X POST "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
             -d chat_id="${CHAT_ID}" \
             -d text="${TEXT}" \
             -d parse_mode="HTML"
